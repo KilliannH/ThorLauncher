@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/itemContainer"
+    android:layout_width="160dp"
+    android:layout_height="220dp"
+    android:layout_margin="12dp"
+    android:focusable="true"
+    android:clickable="true"
+    android:background="#00000000"> <!-- Fond transparent par défaut -->
+
+    <!-- C'est ici qu'on mettra la jaquette du jeu plus tard (ImageView) -->
+    <androidx.cardview.widget.CardView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:cardCornerRadius="8dp"
+        app:cardBackgroundColor="#2C2C2C">
+
+        <ImageView
+            android:id="@+id/ivCover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:src="@android:drawable/ic_menu_gallery" /> <TextView
+        android:id="@+id/tvRomTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="#99000000"
+        android:padding="4dp"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp"
+        android:gravity="center" />
+
+    </androidx.cardview.widget.CardView>
+
+</FrameLayout>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:layout_marginTop="16dp"
+    android:layout_marginBottom="8dp">
+
+    <!-- Le nom de la console -->
+    <TextView
+        android:id="@+id/tvConsoleName"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Nom de la console"
+        android:textColor="#FFBB33"
+    android:textSize="20sp"
+    android:textStyle="bold"
+    android:layout_marginStart="16dp"
+    android:layout_marginBottom="8dp"
+    android:textAllCaps="true"/>
+
+    <!-- La liste horizontale des jeux de cette console -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/recyclerViewConsoleGames"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"/>
+
+</LinearLayout>
