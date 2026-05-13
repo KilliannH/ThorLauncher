@@ -8,15 +8,16 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import android.widget.ImageView
 
-// L'adapter prend la liste des jeux, et une fonction "onClick" pour lancer le jeu plus tard
 class RomAdapter(
     private var roms: List<Rom>,
     private val onGameClicked: (Rom) -> Unit
 ) : RecyclerView.Adapter<RomAdapter.RomViewHolder>() {
 
     class RomViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val tvRomTitle: TextView = view.findViewById(R.id.tvRomTitle)
+
         val itemContainer: View = view.findViewById(R.id.itemContainer)
+
+        // C'est ici que l'image s'appelle "ivCover"
         val ivCover: ImageView = view.findViewById(R.id.ivCover)
     }
 
@@ -29,50 +30,45 @@ class RomAdapter(
     override fun onBindViewHolder(holder: RomViewHolder, position: Int) {
         val rom = roms[position]
 
-        // On affiche le titre du jeu
-        holder.tvRomTitle.text = rom.title
+        val context = holder.itemView.context
 
-        // Si on a une URL d'image dans notre objet Rom
-        if (rom.coverImagePath != null) {
-            Glide.with(holder.itemView.context)
-                .load(rom.coverImagePath)
-                .placeholder(android.R.drawable.ic_menu_gallery) // Modification ici
-                .into(holder.ivCover)
+        // 2. On récupère les paramètres de l'image en utilisant le bon nom : "ivCover"
+        val layoutParams = holder.ivCover.layoutParams
+
+        // 3. La magie opère ICI ! On vérifie la console du jeu actuel
+        if (rom.consoleId.lowercase() == "gba") {
+            // Format CARRÉ pour la GBA
+            layoutParams.width = dpToPx(130, context)
+            layoutParams.height = dpToPx(130, context)
         } else {
-            // Il est important de nettoyer l'image si la ROM n'a pas de jaquette
-            // Sinon, avec le recyclage des vues, le jeu pourrait afficher la jaquette du jeu précédent !
-            Glide.with(holder.itemView.context).clear(holder.ivCover)
-            holder.ivCover.setImageResource(android.R.drawable.ic_menu_gallery)
+            // Format RECTANGLE pour les autres
+            layoutParams.width = dpToPx(110, context)
+            layoutParams.height = dpToPx(150, context)
         }
 
-        // GESTION DU FOCUS MANETTE (Le secret de l'UX d'une console)
-        holder.itemContainer.setOnFocusChangeListener { view, hasFocus ->
-            if (hasFocus) {
-                // Le jeu est sélectionné par le joystick : on l'agrandit (Scale)
-                view.animate()
-                    .scaleX(1.1f) // Agrandit de 10% en largeur
-                    .scaleY(1.1f) // Agrandit de 10% en hauteur
-                    .translationZ(10f) // Le met au premier plan
-                    .setDuration(200) // Durée de l'animation en ms
-                    .start()
+        // 4. On applique la nouvelle taille à "ivCover"
+        holder.ivCover.layoutParams = layoutParams
 
-                // Optionnel : Ajouter une bordure ou changer le fond pour marquer la sélection
-                // view.setBackgroundResource(R.drawable.bg_focus_border)
-            } else {
-                // Le focus a quitté ce jeu : retour à la normale
-                view.animate()
-                    .scaleX(1.0f)
-                    .scaleY(1.0f)
-                    .translationZ(0f)
-                    .setDuration(200)
-                    .start()
-            }
+        // 5. On charge l'image avec Glide
+        if (rom.coverImagePath?.isNotEmpty() == true) {
+            Glide.with(context)
+                .load(rom.coverImagePath)
+                // .placeholder(R.drawable.votre_image_par_defaut) // Optionnel
+                .into(holder.ivCover) // Toujours "ivCover"
+        } else {
+            // Si le jeu n'a pas (encore) d'image, on peut vider l'ImageView pour éviter un bug visuel
+            holder.ivCover.setImageDrawable(null)
         }
 
-        // GESTION DU CLIC (Bouton A de la manette ou toucher tactile)
-        holder.itemContainer.setOnClickListener {
-            onGameClicked(rom) // On déclenche l'action de lancement
+        // 6. Action au clic
+        holder.itemView.setOnClickListener {
+            onGameClicked(rom)
         }
+    }
+
+    // Outil de conversion dp -> pixels
+    private fun dpToPx(dp: Int, context: android.content.Context): Int {
+        return (dp * context.resources.displayMetrics.density).toInt()
     }
 
     override fun getItemCount(): Int {
@@ -81,6 +77,6 @@ class RomAdapter(
 
     fun updateRoms(newRoms: List<Rom>) {
         this.roms = newRoms
-        notifyDataSetChanged() // Indique à l'interface de se rafraîchir
+        notifyDataSetChanged()
     }
 }

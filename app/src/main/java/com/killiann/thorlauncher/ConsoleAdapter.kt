@@ -26,16 +26,17 @@ class ConsoleAdapter(
     override fun onBindViewHolder(holder: ConsoleViewHolder, position: Int) {
         val category = categories[position]
 
+        // 1. On écrit le nom de la console (ex: "GBA")
         holder.tvConsoleName.text = category.consoleName
 
-        // On configure la liste horizontale des jeux pour cette console spécifique
+        // 2. On configure la liste horizontale des jeux
         holder.recyclerViewGames.layoutManager = LinearLayoutManager(
             holder.itemView.context,
             LinearLayoutManager.HORIZONTAL,
             false
         )
 
-        // On réutilise votre RomAdapter !
+        // 3. On passe les jeux au RomAdapter (c'est LUI qui va dessiner les images)
         val romAdapter = RomAdapter(category.games, onGameClicked)
         holder.recyclerViewGames.adapter = romAdapter
     }
