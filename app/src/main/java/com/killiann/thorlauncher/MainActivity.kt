@@ -19,6 +19,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import android.widget.ImageButton
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -243,52 +244,155 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startScrapingCovers(games: List<Rom>) {
+        Log.w("ScraperBug", "--- DÉBUT DU SCRAPING ---")
+        Log.w("ScraperBug", "Nombre de jeux à analyser : ${games.size}")
+
         // 1. Récupérer les identifiants sauvegardés
         val sharedPrefs = getSharedPreferences("ScraperPrefs", Context.MODE_PRIVATE)
         val userDevId = sharedPrefs.getString("username", "") ?: ""
         val userDevPass = sharedPrefs.getString("password", "") ?: ""
 
+        Log.w("ScraperBug", "Identifiants récupérés -> User: '$userDevId' | Pass: '$userDevPass'")
+
         if (userDevId.isEmpty() || userDevPass.isEmpty()) {
+            Log.e("ScraperBug", "ARRÊT : Les identifiants sont vides !")
             Toast.makeText(this, "Identifiants Scraper manquants !", Toast.LENGTH_SHORT).show()
             return
         }
 
         // 2. Lancer la boucle en arrière-plan
         lifecycleScope.launch(Dispatchers.IO) {
+            Log.w("ScraperBug", "Lancement de la Coroutine...")
             for (rom in games) {
                 val systemId = ScraperManager.getSystemId(rom.consoleId)
-                if (systemId.isEmpty()) continue // On ignore si la console n'est pas reconnue
+                Log.w("ScraperBug", "Analyse du jeu : ${rom.title} (Console: ${rom.consoleId} -> SystemID: $systemId)")
+
+                if (systemId.isEmpty()) {
+                    Log.w("ScraperBug", "Console inconnue, on passe au jeu suivant.")
+                    continue
+                }
 
                 try {
-                    // On appelle l'API pour le fichier en question
+                    Log.w("ScraperBug", "-> Envoi de la requête getGameInfo au serveur...")
+
+                    // On appelle l'API (Rappelez-vous, on force ici aussi VOS identifiants Dev)
                     val response = ScraperManager.api.getGameInfo(
                         devId = userDevId,
                         devPass = userDevPass,
-                        softName = "ThorLauncher", // Le nom de votre app
-                        romName = File(rom.filePath).name, // Ex: "mario.gba"
+                        softName = "ThorLauncher",
+                        romName = File(rom.filePath).name,
                         systemId = systemId
                     )
 
-                    // On fouille dans la réponse JSON pour trouver la jaquette 2D ou 3D
+                    Log.w("ScraperBug", "-> Réponse 200 OK reçue ! Extraction de l'image...")
+
                     val medias = response.response?.jeu?.medias
-                    val coverUrl = medias?.find { it.format == "box-2D" || it.format == "box-3D" }?.url
+                    val coverUrl = medias?.find { it.type == "box-2D" || it.type == "box-3D" }?.url
+                        ?: medias?.firstOrNull()?.url // Secours ultime : on prend la 1ère image trouvée !
 
                     if (coverUrl != null) {
                         rom.coverImagePath = coverUrl
-
-                        // On met à jour l'UI (le RecyclerView) pour CE jeu précis
                         withContext(Dispatchers.Main) {
                             consoleAdapter.notifyDataSetChanged()
                         }
+                        Log.w("ScraperBug", "-> SUCCÈS : Image appliquée pour ${rom.title}")
+                    } else {
+                        Log.w("ScraperBug", "-> ÉCHEC : Pas d'image 2D/3D trouvée dans le JSON.")
                     }
 
-                    // IMPORTANT : On fait une pause d'une seconde pour ne pas surcharger les serveurs de ScreenScraper
-                    // (Sinon ils risquent de bloquer votre adresse IP !)
                     delay(1000)
 
-                } catch (e: Exception) {
-                    // Erreur réseau ou jeu non trouvé, on passe au suivant
-                    e.printStackTrace()
+                } catch (e: retrofit2.HttpException) {
+                    Log.w("ScraperBug", "-> Erreur HTTP ${e.code()} ! Lancement du Plan B...")
+
+                    try {
+                        val cleanTitle = rom.title
+                            .replace(Regex("\\s*\\(.*?\\)"), "") // Enlève (E), (USA), etc.
+                            .replace(Regex("\\s*\\[.*?\\]"), "") // Enlève [!], [b]
+                            .substringBefore(" -") // Coupe au tiret
+                            .trim()
+                        // 1. On lance la recherche avec VOS VRAIS identifiants développeur
+                        val searchResponse = ScraperManager.api.searchGameByName(
+                            devId = userDevId,    // <-- Vos identifiants développeur
+                            devPass = userDevPass,  // <-- Vos identifiants développeur
+                            softName = "ThorLauncher",  // <-- Le nom de votre app
+                            userId = "atvxperience2",         // Identifiants joueur (des paramètres)
+                            userPass = "atvxperience1",
+                            searchName = cleanTitle,
+                            systemId = systemId
+                        )
+
+                        // 2. On lit la réponse EXACTE du serveur
+                        val rawJson = searchResponse.string()
+                        Log.w("Scraper", "RÉPONSE BRUTE DU SERVEUR : $rawJson")
+
+                        // BOUCLIER ANTI-CRASH : On vérifie si c'est bien du JSON (qui commence par '{')
+                        if (!rawJson.trim().startsWith("{")) {
+                            Log.e("Scraper", "Le serveur a renvoyé un message texte, arrêt du Plan B : $rawJson")
+                        } else {
+                            // 3. C'est bien du JSON, on extrait manuellement
+                            val jsonObject = org.json.JSONObject(rawJson)
+                            val responseObj = jsonObject.optJSONObject("response")
+
+                            if (responseObj != null) {
+                                if (responseObj.has("erreur")) {
+                                    Log.e("Scraper", "Le serveur a refusé : ${responseObj.getString("erreur")}")
+                                } else {
+                                    var firstGameId: String? = null
+
+                                    val jeuxObj = responseObj.optJSONObject("jeux") ?: responseObj.optJSONObject("jeu")
+                                    val jeuxArray = responseObj.optJSONArray("jeux") ?: responseObj.optJSONArray("jeu")
+
+                                    // Extraction de l'ID selon le format
+                                    if (jeuxArray != null && jeuxArray.length() > 0) {
+                                        firstGameId = jeuxArray.getJSONObject(0).optString("id")
+                                    } else if (jeuxObj != null && jeuxObj.has("id")) {
+                                        firstGameId = jeuxObj.optString("id")
+                                    } else if (jeuxObj != null && jeuxObj.has("jeu")) {
+                                        val subJeuArray = jeuxObj.optJSONArray("jeu")
+                                        if (subJeuArray != null && subJeuArray.length() > 0) {
+                                            firstGameId = subJeuArray.getJSONObject(0).optString("id")
+                                        } else {
+                                            firstGameId = jeuxObj.optJSONObject("jeu")?.optString("id")
+                                        }
+                                    }
+
+                                    // 4. BINGO ! On a trouvé l'ID !
+                                    // NOUVEAU : On vérifie que firstGameId n'est ni null, ni vide !
+                                    if (!firstGameId.isNullOrBlank()) {
+                                        Log.w("Scraper", "VICTOIRE ! L'ID trouvé est : $firstGameId")
+
+                                        // On relance la requête d'image avec les BONS identifiants
+                                        val gameInfoResponse = ScraperManager.api.getGameInfoById(
+                                            devId = "atvxperience2",
+                                            devPass = "atvxperience1",
+                                            softName = "ThorLauncher",
+                                            gameId = firstGameId
+                                        )
+
+                                        val medias = gameInfoResponse.response?.jeu?.medias
+                                        val coverUrl = medias?.find { it.type == "box-2D" || it.type == "box-3D" }?.url
+                                            ?: medias?.firstOrNull()?.url // Secours ultime : on prend la 1ère image trouvée !
+
+                                        if (coverUrl != null) {
+                                            rom.coverImagePath = coverUrl
+                                            withContext(Dispatchers.Main) {
+                                                consoleAdapter.notifyDataSetChanged()
+                                            }
+                                        }
+                                    } else {
+                                        Log.w("Scraper", "ScreenScraper a cherché, mais aucun jeu ne correspond à cette recherche (Objet vide).")
+                                    }
+                                }
+                            }
+                        }
+
+                        delay(1000)
+
+                    } catch (searchError: Exception) {
+                        Log.e("Scraper", "Erreur réseau : ${searchError.message}")
+                        searchError.printStackTrace()
+                    }
                 }
             }
         }
