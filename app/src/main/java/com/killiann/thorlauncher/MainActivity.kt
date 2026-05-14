@@ -20,42 +20,90 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import android.view.View
 import android.widget.ImageButton
+import android.widget.TextView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var recyclerViewGames: RecyclerView
-    private lateinit var consoleAdapter: ConsoleAdapter
+    // Nouveaux éléments d'interface
+    private lateinit var rvConsoles: RecyclerView
+    private lateinit var rvGames: RecyclerView
+    private lateinit var btnBack: ImageButton
+    private lateinit var tvMainTitle: TextView
 
-    // Code pour identifier notre demande de permission
+    private lateinit var consoleMenuAdapter: ConsoleMenuAdapter
+    private lateinit var romAdapter: RomAdapter // On réutilise votre super Adapter de l'étape précédente !
+
+    // On garde en mémoire toutes les consoles trouvées
+    private var allCategories: List<ConsoleCategory> = emptyList()
+
     private val STORAGE_PERMISSION_CODE = 100
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        recyclerViewGames = findViewById(R.id.recyclerViewGames)
-
+        // Initialisation des vues
+        rvConsoles = findViewById(R.id.rvConsoles)
+        rvGames = findViewById(R.id.rvGames)
+        btnBack = findViewById(R.id.btnBack)
+        tvMainTitle = findViewById(R.id.tvMainTitle)
         val btnSettings = findViewById<ImageButton>(R.id.btnSettings)
-        btnSettings.setOnClickListener {
-            // Intent pour lancer la SettingsActivity
-            val intent = Intent(this, SettingsActivity::class.java)
-            startActivity(intent)
+
+        // Configuration du menu des consoles (Liste simple verticale)
+        rvConsoles.layoutManager = LinearLayoutManager(this)
+        consoleMenuAdapter = ConsoleMenuAdapter(emptyList()) { category ->
+            openConsoleGames(category)
         }
+        rvConsoles.adapter = consoleMenuAdapter
 
-        // IMPORTANT : La liste principale devient VERTICALE !
-        recyclerViewGames.layoutManager = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
-
-        // On initialise avec une liste vide
-        consoleAdapter = ConsoleAdapter(emptyList()) { rom ->
+        // Configuration de la liste des jeux (Une belle grille de 3 à 4 colonnes !)
+        // Changez le '3' selon la taille de votre écran
+        rvGames.layoutManager = androidx.recyclerview.widget.GridLayoutManager(this, 3)
+        romAdapter = RomAdapter(emptyList()) { rom ->
             launchGame(rom)
         }
-        recyclerViewGames.adapter = consoleAdapter
+        rvGames.adapter = romAdapter
+
+        // Actions des boutons
+        btnSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
+        btnBack.setOnClickListener {
+            closeConsoleGames()
+        }
 
         checkStoragePermissions()
+    }
+
+    // --- LA MAGIE DE LA NAVIGATION ---
+
+    private fun openConsoleGames(category: ConsoleCategory) {
+        // 1. On donne les jeux au RomAdapter
+        romAdapter.updateRoms(category.games)
+
+        // 2. On change le titre ("Jeux GBA")
+        tvMainTitle.text = "Jeux ${category.consoleName}"
+
+        // 3. On cache les consoles, on montre les jeux et le bouton retour
+        rvConsoles.visibility = View.GONE
+        rvGames.visibility = View.VISIBLE
+        btnBack.visibility = View.VISIBLE
+    }
+
+    private fun closeConsoleGames() {
+        // 1. On remet le titre d'origine
+        tvMainTitle.text = "Mes Consoles"
+
+        // 2. On cache les jeux et le bouton retour, on remontre les consoles
+        rvGames.visibility = View.GONE
+        btnBack.visibility = View.GONE
+        rvConsoles.visibility = View.VISIBLE
     }
 
     // --- NOUVEAU CODE À AJOUTER ICI ---
@@ -101,23 +149,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Si l'utilisateur revient des paramètres Android 11+, on revérifie
-    override fun onResume() {
-        super.onResume()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
-            // Si on a l'autorisation et que la liste est vide, on lance le scan
-            if (consoleAdapter.itemCount == 0) {
-                startScan()
-            }
-        }
-    }
-
     private suspend fun scanRomsDirectory(rootDir: File): List<Rom> {
         return withContext(Dispatchers.IO) {
             val scannedRoms = mutableListOf<Rom>()
 
             // Liste des extensions qu'on accepte (pour ignorer les fichiers textes, saves, etc.)
-            val validExtensions = listOf("gba", "nds", "sfc", "smc", "n64", "z64", "iso", "cue", "bin")
+            val validExtensions = listOf("gba", "nds", "mht", "sfc", "smc", "n64", "z64", "iso", "cue", "bin")
 
             if (rootDir.exists() && rootDir.isDirectory) {
                 // 1. On liste les sous-dossiers (les consoles : "gba", "nds"...)
@@ -231,7 +268,7 @@ class MainActivity : AppCompatActivity() {
                 .sortedBy { it.consoleName } // On trie les consoles par ordre alphabétique
 
             // On met à jour l'interface
-            consoleAdapter.updateCategories(groupedCategories)
+            consoleMenuAdapter.updateCategories(groupedCategories)
 
             Toast.makeText(
                 this@MainActivity,
@@ -293,7 +330,7 @@ class MainActivity : AppCompatActivity() {
                     if (coverUrl != null) {
                         rom.coverImagePath = coverUrl
                         withContext(Dispatchers.Main) {
-                            consoleAdapter.notifyDataSetChanged()
+                            consoleMenuAdapter.notifyDataSetChanged()
                         }
                         Log.w("ScraperBug", "-> SUCCÈS : Image appliquée pour ${rom.title}")
                     } else {
@@ -377,7 +414,7 @@ class MainActivity : AppCompatActivity() {
                                         if (coverUrl != null) {
                                             rom.coverImagePath = coverUrl
                                             withContext(Dispatchers.Main) {
-                                                consoleAdapter.notifyDataSetChanged()
+                                                consoleMenuAdapter.notifyDataSetChanged()
                                             }
                                         }
                                     } else {
